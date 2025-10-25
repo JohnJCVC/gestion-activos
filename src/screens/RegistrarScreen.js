@@ -7,14 +7,14 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Modal,
   Alert,
   Keyboard,
   TouchableWithoutFeedback,
 } from "react-native";
 import { Picker } from "@react-native-picker/picker";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import QRCode from "react-native-qrcode-svg";
+import { collection, addDoc } from "firebase/firestore";
+import { db } from "../../firebaseConfig"; // <-- tu archivo de configuración Firebase
 
 let nextId = 1; // contador del ID autoincremental
 
@@ -38,8 +38,6 @@ export default function RegistrarEquipoScreen() {
 
   const [errores, setErrores] = useState({});
   const [mostrarPickerFecha, setMostrarPickerFecha] = useState(null);
-  const [showQRModal, setShowQRModal] = useState(false);
-  const [qrValue, setQrValue] = useState("");
 
   // Generar ID automáticamente
   useEffect(() => {
@@ -66,7 +64,8 @@ export default function RegistrarEquipoScreen() {
     validarCampo(campo, valor);
   };
 
-  const handleSubmit = () => {
+  // Guardar en Firebase
+  const handleSubmit = async () => {
     let tieneErrores = false;
     Object.keys(form).forEach((campo) => {
       validarCampo(campo, form[campo]);
@@ -82,12 +81,41 @@ export default function RegistrarEquipoScreen() {
       return;
     }
 
-    const jsonData = JSON.stringify(form, null, 2);
-    setQrValue(jsonData);
-    setShowQRModal(true);
+    try {
+      await addDoc(collection(db, "equipos"), {
+        ...form,
+        fechaCompra: form.fechaCompra.toISOString(),
+        ultimaRevision: form.ultimaRevision.toISOString(),
+      });
 
-    // aumentar ID para el siguiente registro
-    nextId++;
+      Alert.alert("✅ Guardado", "El equipo se guardó correctamente en Firebase.");
+
+      // aumentar ID para el siguiente registro
+      nextId++;
+
+      // Reiniciar formulario
+      setForm((prev) => ({
+        ...prev,
+        id: `pc-${String(nextId).padStart(3, "0")}`,
+        nombreActivo: "",
+        marca: "",
+        modelo: "",
+        numeroSerie: "",
+        cpu: "",
+        ram: "",
+        almacenamiento: "",
+        sistemaOperativo: "",
+        estado: "",
+        asignadoA: "",
+        departamento: "",
+        fechaCompra: new Date(),
+        ultimaRevision: new Date(),
+      }));
+
+      setErrores({});
+    } catch (error) {
+      Alert.alert("❌ Error", error.message);
+    }
   };
 
   return (
@@ -165,9 +193,7 @@ export default function RegistrarEquipoScreen() {
             onChangeText={(v) => handleChange("almacenamiento", v)}
             placeholder="Ejemplo: 1 TB"
           />
-          {errores.almacenamiento && (
-            <Text style={styles.error}>{errores.almacenamiento}</Text>
-          )}
+          {errores.almacenamiento && <Text style={styles.error}>{errores.almacenamiento}</Text>}
 
           <Text style={styles.label}>Sistema operativo</Text>
           <TextInput
@@ -207,9 +233,7 @@ export default function RegistrarEquipoScreen() {
             style={styles.dateButton}
             onPress={() => setMostrarPickerFecha("fechaCompra")}
           >
-            <Text>
-              {form.fechaCompra.toLocaleDateString()}
-            </Text>
+            <Text>{form.fechaCompra.toLocaleDateString()}</Text>
           </TouchableOpacity>
 
           <Text style={styles.label}>Última revisión</Text>
@@ -217,9 +241,7 @@ export default function RegistrarEquipoScreen() {
             style={styles.dateButton}
             onPress={() => setMostrarPickerFecha("ultimaRevision")}
           >
-            <Text>
-              {form.ultimaRevision.toLocaleDateString()}
-            </Text>
+            <Text>{form.ultimaRevision.toLocaleDateString()}</Text>
           </TouchableOpacity>
 
           {mostrarPickerFecha && (
@@ -237,30 +259,9 @@ export default function RegistrarEquipoScreen() {
           )}
 
           <TouchableOpacity style={styles.button} onPress={handleSubmit}>
-            <Text style={styles.buttonText}>Guardar equipo</Text>
+            <Text style={styles.buttonText}>Guardar equipo en Firebase</Text>
           </TouchableOpacity>
         </ScrollView>
-
-        {/* MODAL QR */}
-        <Modal
-          visible={showQRModal}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => setShowQRModal(false)}
-        >
-          <View style={styles.modalContainer}>
-            <View style={styles.modalContent}>
-              <Text style={styles.modalTitle}>Código QR del equipo</Text>
-              {qrValue && <QRCode value={qrValue} size={250} />}
-              <TouchableOpacity
-                style={[styles.button, { marginTop: 20 }]}
-                onPress={() => setShowQRModal(false)}
-              >
-                <Text style={styles.buttonText}>Cerrar</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </Modal>
       </KeyboardAvoidingView>
     </TouchableWithoutFeedback>
   );
@@ -273,10 +274,7 @@ const styles = {
     marginBottom: 20,
     textAlign: "center",
   },
-  label: {
-    fontWeight: "bold",
-    marginTop: 10,
-  },
+  label: { fontWeight: "bold", marginTop: 10 },
   input: {
     borderWidth: 1,
     borderColor: "#ccc",
@@ -285,11 +283,7 @@ const styles = {
     marginTop: 5,
     backgroundColor: "#fff",
   },
-  picker: {
-    backgroundColor: "#fff",
-    borderRadius: 10,
-    marginTop: 5,
-  },
+  picker: { backgroundColor: "#fff", borderRadius: 10, marginTop: 5 },
   dateButton: {
     borderWidth: 1,
     borderColor: "#ccc",
@@ -305,29 +299,6 @@ const styles = {
     alignItems: "center",
     marginTop: 20,
   },
-  buttonText: {
-    color: "#fff",
-    fontWeight: "bold",
-  },
-  error: {
-    color: "red",
-    fontSize: 12,
-  },
-  modalContainer: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  modalContent: {
-    backgroundColor: "#fff",
-    padding: 25,
-    borderRadius: 15,
-    alignItems: "center",
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginBottom: 20,
-  },
+  buttonText: { color: "#fff", fontWeight: "bold" },
+  error: { color: "red", fontSize: 12 },
 };
